@@ -18,7 +18,14 @@ import {
   fetchUserAccessState,
   isSuperAdminUser,
 } from './lib/adminService';
-import { auth, signInWithGoogle, signOutAccount } from './lib/firebase';
+import {
+  auth,
+  checkGoogleRedirectResult,
+  googleProvider,
+  signInWithGoogle,
+  signOutAccount,
+} from './lib/firebase';
+import { signInWithRedirect } from 'firebase/auth';
 import { generateId } from './lib/formatters';
 import {
   clearAllLocalRecords,
@@ -104,6 +111,22 @@ export default function App() {
   }, [isOnline]);
 
   useEffect(() => {
+    void checkGoogleRedirectResult()
+      .then(async (cred) => {
+        if (cred?.user && navigator.onLine) {
+          try {
+            await pushPendingToCloud(cred.user);
+            await pullFromCloud(cred.user);
+            await refreshLocalState();
+          } catch (syncErr) {
+            console.error('Post-redirect sync warning:', syncErr);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Redirect auth error:', err);
+      });
+
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (!firebaseUser) {
@@ -135,7 +158,7 @@ export default function App() {
       setAuthReady(true);
     });
     return unsub;
-  }, []);
+  }, [refreshLocalState]);
 
   const visibleProducts = useMemo(
     () => allProducts.filter((p) => p.syncStatus !== 'deleted'),
@@ -239,7 +262,7 @@ export default function App() {
 
   const handleGoogleSignIn = useCallback(async () => {
     const cred = await signInWithGoogle();
-    if (cred.user && navigator.onLine) {
+    if (cred?.user && navigator.onLine) {
       setIsSyncing(true);
       try {
         const access = await fetchUserAccessState(cred.user);
@@ -253,11 +276,18 @@ export default function App() {
           await pullFromCloud(cred.user);
           await refreshLocalState();
         }
+      } catch (syncErr) {
+        console.error('Post-login sync warning:', syncErr);
+        setSyncMessage('Conectado! Toque em Enviar para concluir a primeira sincronização.');
       } finally {
         setIsSyncing(false);
       }
     }
   }, [appConfig.maintenanceMode, refreshLocalState]);
+
+  const handleGoogleRedirectSignIn = useCallback(async () => {
+    await signInWithRedirect(auth, googleProvider);
+  }, []);
 
   const handleSignOut = useCallback(async () => {
     await signOutAccount();
@@ -498,6 +528,7 @@ export default function App() {
               syncMessage={syncMessage}
               transactions={visibleTransactions}
               onGoogleSignIn={handleGoogleSignIn}
+              onGoogleRedirectSignIn={handleGoogleRedirectSignIn}
               onSignOut={handleSignOut}
               onPushSync={handlePushSync}
               onPullSync={handlePullSync}

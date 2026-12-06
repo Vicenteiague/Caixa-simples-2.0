@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { formatAuthError } from '../lib/firebase';
 import { formatSyncTimestamp } from '../lib/formatters';
 import type {
   AccountStatus,
@@ -45,6 +46,7 @@ interface SettingsTabProps {
   syncMessage: string;
   transactions: Transaction[];
   onGoogleSignIn: () => Promise<void>;
+  onGoogleRedirectSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onPushSync: () => Promise<void>;
   onPullSync: () => Promise<void>;
@@ -66,6 +68,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   syncMessage,
   transactions,
   onGoogleSignIn,
+  onGoogleRedirectSignIn,
   onSignOut,
   onPushSync,
   onPullSync,
@@ -87,9 +90,22 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setAuthError('');
     try {
       await onGoogleSignIn();
-    } catch {
-      setAuthError('Não foi possível conectar com o Google. Tente novamente.');
+    } catch (err) {
+      console.error('Google Sign-In failed:', err);
+      setAuthError(formatAuthError(err));
     } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      await onGoogleRedirectSignIn();
+    } catch (err) {
+      console.error('Google Redirect Sign-In failed:', err);
+      setAuthError(formatAuthError(err));
       setAuthLoading(false);
     }
   };
@@ -288,7 +304,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
               )}
 
-              {authError && <p className="text-xs font-medium text-rose-600">{authError}</p>}
+              {authError && (
+                <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 space-y-2">
+                  <p className="text-xs font-medium text-rose-700 break-words">{authError}</p>
+                  <button
+                    type="button"
+                    onClick={handleRedirectSignIn}
+                    disabled={authLoading}
+                    className="text-xs font-bold text-rose-800 underline hover:text-rose-900"
+                  >
+                    Tentar login alternativo (redirecionamento)
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"
