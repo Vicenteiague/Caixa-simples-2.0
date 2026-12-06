@@ -1,0 +1,6 @@
+{
+  "name": "Meu Caixa Simples",
+  "description": "Controle de caixa simples, rápido e offline-first para vendas, despesas, Pix, produtos e relatórios com sincronização Google.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

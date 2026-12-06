@@ -1,0 +1,292 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, business settings, subscription plan, and account status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the account owner.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Account email address (PII, owner/admin-only).",
+          "maxLength": 200
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Name of the business shown in the header.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "description": "Account status controlled by SuperAdmin/Admins.",
+          "maxLength": 20
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "pro", "reseller"],
+          "description": "Subscription tier controlled by SuperAdmin/Admins.",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "businessName", "status", "plan", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted administrator record managed exclusively by the SuperAdmin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Administrator email address.",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "description": "Administrator name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the administrator is currently active."
+        },
+        "canManageUsers": {
+          "type": "boolean",
+          "description": "Permission to activate/suspend client accounts."
+        },
+        "canManagePlans": {
+          "type": "boolean",
+          "description": "Permission to change client subscription plans."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the SuperAdmin who granted this role.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "email", "name", "active", "canManageUsers", "canManagePlans", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global white-label application configuration controlled by SuperAdmin.",
+      "type": "object",
+      "properties": {
+        "appName": {
+          "type": "string",
+          "description": "Public brand name of the application.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "supportContact": {
+          "type": "string",
+          "description": "WhatsApp, email, or link shown in Suporte.",
+          "maxLength": 160
+        },
+        "globalNotice": {
+          "type": "string",
+          "description": "Optional announcement banner shown to users.",
+          "maxLength": 280
+        },
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "Whether cloud sync is paused for non-admin maintenance."
+        },
+        "allowNewSignups": {
+          "type": "boolean",
+          "description": "Whether new client registrations are enabled."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["appName", "supportContact", "globalNotice", "maintenanceMode", "allowNewSignups", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Product catalog item with cost and sale price.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique product identifier.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Product display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "costPrice": {
+          "type": "number",
+          "description": "Unit cost price in BRL (>= 0)."
+        },
+        "salePrice": {
+          "type": "number",
+          "description": "Unit sale price in BRL (>= 0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["id", "ownerId", "name", "costPrice", "salePrice", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Cashflow entry for sale, expense, pix_in, or pix_out.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique transaction identifier.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["sale", "expense", "pix_in", "pix_out"],
+          "description": "Transaction category.",
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "description": "Primary label shown in lists.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional note or detail.",
+          "maxLength": 240
+        },
+        "productId": {
+          "type": "string",
+          "description": "Linked product ID when type is sale.",
+          "maxLength": 64
+        },
+        "productName": {
+          "type": "string",
+          "description": "Snapshot of product name at sale time.",
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Units sold (>= 1)."
+        },
+        "unitCost": {
+          "type": "number",
+          "description": "Snapshot of unit cost in BRL (>= 0)."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Snapshot of unit sale price in BRL (>= 0)."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Total transaction amount in BRL (> 0)."
+        },
+        "occurredAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of when the transaction occurred on device."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["id", "ownerId", "type", "title", "description", "amount", "occurredAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner/Admin-controlled user profile, plan, and license status."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "SuperAdmin-managed list of administrators and their permissions."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global white-label app settings (document ID: global)."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "User-owned product catalog items."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-owned financial transactions (sales, expenses, Pix)."
+    }
+  }
+}

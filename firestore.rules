@@ -1,0 +1,251 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidUid(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'iaguedev@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'businessName', 'status', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'businessName', 'status', 'plan', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80
+        && data.status is string && data.status.size() <= 20 && data.status in ['active', 'suspended']
+        && data.plan is string && data.plan.size() <= 20 && data.plan in ['free', 'pro', 'reseller']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'active', 'canManageUsers', 'canManagePlans', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'active', 'canManageUsers', 'canManagePlans', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.uid == adminId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.active is bool
+        && data.canManageUsers is bool
+        && data.canManagePlans is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['appName', 'supportContact', 'globalNotice', 'maintenanceMode', 'allowNewSignups', 'updatedAt'])
+        && data.keys().hasOnly(['appName', 'supportContact', 'globalNotice', 'maintenanceMode', 'allowNewSignups', 'updatedAt'])
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60
+        && data.supportContact is string && data.supportContact.size() <= 160
+        && data.globalNotice is string && data.globalNotice.size() <= 280
+        && data.maintenanceMode is bool
+        && data.allowNewSignups is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, userId, productId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'costPrice', 'salePrice', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'costPrice', 'salePrice', 'createdAt', 'updatedAt'])
+        && data.id == productId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (data.costPrice is int || data.costPrice is float) && data.costPrice >= 0
+        && (data.salePrice is int || data.salePrice is float) && data.salePrice >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId, transactionId) {
+      return data.keys().hasAll(['id', 'ownerId', 'type', 'title', 'description', 'amount', 'occurredAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'type', 'title', 'description', 'productId', 'productName', 'quantity', 'unitCost', 'unitPrice', 'amount', 'occurredAt', 'createdAt', 'updatedAt'])
+        && data.id == transactionId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.type is string && data.type.size() <= 20 && data.type in ['sale', 'expense', 'pix_in', 'pix_out']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 240
+        && (!('productId' in data) || (data.productId is string && data.productId.size() <= 64))
+        && (!('productName' in data) || (data.productName is string && data.productName.size() <= 100))
+        && (!('quantity' in data) || ((data.quantity is int || data.quantity is float) && data.quantity >= 1))
+        && (!('unitCost' in data) || ((data.unitCost is int || data.unitCost is float) && data.unitCost >= 0))
+        && (!('unitPrice' in data) || ((data.unitPrice is int || data.unitPrice is float) && data.unitPrice >= 0))
+        && (data.amount is int || data.amount is float) && data.amount > 0
+        && (data.occurredAt is int || data.occurredAt is float) && data.occurredAt > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'global';
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(configId)
+        && configId == 'global'
+        && isSuperAdmin()
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId)
+        && configId == 'global'
+        && isSuperAdmin()
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'supportContact', 'globalNotice', 'maintenanceMode', 'allowNewSignups', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidUid(adminId) && (isOwner(adminId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidUid(adminId)
+        && isSuperAdmin()
+        && isValidAdminMember(incoming(), adminId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidUid(adminId)
+        && isSuperAdmin()
+        && isValidAdminMember(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'active', 'canManageUsers', 'canManagePlans', 'updatedAt']);
+      allow delete: if isValidUid(adminId) && isSuperAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidUid(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidUid(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().plan == 'free'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidUid(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().status == existing().status
+            && incoming().plan == existing().plan
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'businessName', 'updatedAt'])
+          ) || (
+            isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'plan', 'businessName', 'updatedAt'])
+          ) || (
+            isAdmin()
+            && existing().email != 'iaguedev@gmail.com'
+            && !exists(/databases/$(database)/documents/admins/$(userId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'plan', 'businessName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidUid(userId) && isSuperAdmin() && existing().email != 'iaguedev@gmail.com';
+
+      match /products/{productId} {
+        allow get: if isValidUid(userId) && isValidId(productId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidUid(userId) && (
+          (isOwner(userId) && resource.data.ownerId == request.auth.uid)
+          || isSuperAdmin()
+        );
+        allow create: if isValidUid(userId)
+          && isValidId(productId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidProduct(incoming(), userId, productId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidUid(userId)
+          && isValidId(productId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidProduct(incoming(), userId, productId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'costPrice', 'salePrice', 'updatedAt']);
+        allow delete: if isValidUid(userId) && isValidId(productId) && (
+          (isVerifiedUser() && isOwner(userId)) || isSuperAdmin()
+        );
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidUid(userId) && isValidId(transactionId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidUid(userId) && (
+          (isOwner(userId) && resource.data.ownerId == request.auth.uid)
+          || isSuperAdmin()
+        );
+        allow create: if isValidUid(userId)
+          && isValidId(transactionId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId, transactionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidUid(userId)
+          && isValidId(transactionId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId, transactionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'amount', 'occurredAt', 'updatedAt']);
+        allow delete: if isValidUid(userId) && isValidId(transactionId) && (
+          (isVerifiedUser() && isOwner(userId)) || isSuperAdmin()
+        );
+      }
+    }
+  }
+}
