@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Package, TrendingUp, Trophy } from 'lucide-react';
+import { Calendar, Package, Percent, TrendingUp, Trophy } from 'lucide-react';
 import { endOfLocalDay, formatBRL, startOfLocalDay } from '../lib/formatters';
 import type { Transaction } from '../types/finance';
 
@@ -79,8 +79,9 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ transactions }) => {
     const soldProducts = Array.from(productMap.values()).sort((a, b) => b.quantity - a.quantity);
     const bestSeller = soldProducts[0] || null;
     const profit = sales - cogs - expenses;
+    const profitPercent = sales > 0 ? (profit / sales) * 100 : 0;
 
-    return { sales, expenses, cogs, profit, soldProducts, bestSeller };
+    return { sales, expenses, cogs, profit, profitPercent, soldProducts, bestSeller };
   }, [filteredTransactions]);
 
   const profitLabel =
@@ -148,7 +149,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ transactions }) => {
         </div>
       )}
 
-      {/* Green Profit Highlight Banner */}
+      {/* Profit Highlight Banner (R$ and %) */}
       <div
         className={`rounded-3xl p-5 sm:p-6 text-white shadow-sm ${
           stats.profit >= 0
@@ -156,12 +157,27 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ transactions }) => {
             : 'bg-gradient-to-r from-rose-500 to-rose-600'
         }`}
       >
-        <div className="text-sm font-medium text-white/90">{profitLabel}</div>
-        <div className="mt-2 flex items-center gap-2.5">
-          <TrendingUp className="h-7 w-7 shrink-0 text-white" />
-          <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
-            {formatBRL(stats.profit)}
-          </span>
+        <div className="text-sm font-semibold text-white/90">{profitLabel}</div>
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
+          <div className="rounded-2xl bg-white/10 px-4 py-3 flex flex-col justify-center">
+            <div className="text-xs font-medium text-white/85">Lucro em Reais (R$)</div>
+            <div className="mt-1 flex items-center gap-2">
+              <TrendingUp className="h-6 w-6 shrink-0 text-white" />
+              <span className="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums">
+                {formatBRL(stats.profit)}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white/15 px-4 py-3 flex flex-col justify-center">
+            <div className="text-xs font-medium text-white/85">Lucro em Porcentagem (%)</div>
+            <div className="mt-1 flex items-center gap-2">
+              <Percent className="h-6 w-6 shrink-0 text-white" />
+              <span className="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums">
+                {stats.profitPercent.toFixed(1).replace('.', ',')}%
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
