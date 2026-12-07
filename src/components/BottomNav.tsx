@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { TabId, UserRole } from '../types/finance';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface BottomNavProps {
   activeTab: TabId;
@@ -150,6 +151,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         </nav>
 
         <div className="p-4 border-t border-slate-100 space-y-2.5">
+          <PWAInstallButton variant="sidebar" appName={appName} />
+
           {pendingCount > 0 && (
             <div className="flex items-center justify-between text-xs text-amber-700 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2">
               <span className="font-medium">Pendentes locais</span>

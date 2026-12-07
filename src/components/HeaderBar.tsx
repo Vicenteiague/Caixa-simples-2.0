@@ -1,9 +1,12 @@
 import React from 'react';
 import { Cloud, CloudOff, Crown, Loader2, ShieldCheck } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { UserRole } from '../types/finance';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderBarProps {
   businessName: string;
+  appName: string;
   pendingCount: number;
   isOnline: boolean;
   isSignedIn: boolean;
@@ -16,6 +19,7 @@ interface HeaderBarProps {
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   businessName,
+  appName,
   pendingCount,
   isOnline,
   isSignedIn,
@@ -25,34 +29,39 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onPendingClick,
   onAdminClick,
 }) => {
+  const { isInstalled } = usePWAInstall();
   const initial = (businessName.trim().charAt(0) || 'M').toUpperCase();
 
   return (
     <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 lg:hidden">
-      <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-4 gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-3 sm:px-4 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1cc8a4] text-sm font-bold text-white shadow-xs">
             {initial}
           </div>
-          <span className="truncate text-base font-semibold text-slate-900">
+          <span className="truncate text-sm sm:text-base font-semibold text-slate-900">
             {businessName || 'Meu Negócio'}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton variant="header" appName={appName} />
+
           {role !== 'user' && (
             <button
               type="button"
               onClick={onAdminClick}
               title={role === 'superadmin' ? 'Painel SuperAdmin' : 'Painel Admin'}
-              className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 transition-colors min-h-[32px] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 transition-colors min-h-[32px] whitespace-nowrap shrink-0"
             >
               {role === 'superadmin' ? (
                 <Crown className="h-3.5 w-3.5 text-amber-600" />
               ) : (
                 <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
               )}
-              <span>{role === 'superadmin' ? 'SuperAdmin' : 'Admin'}</span>
+              <span className="hidden sm:inline">
+                {role === 'superadmin' ? 'SuperAdmin' : 'Admin'}
+              </span>
             </button>
           )}
 
@@ -72,6 +81,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={onSyncClick}
             disabled={isSyncing}
+            title={
+              isSyncing
+                ? 'Sincronizando'
+                : !isOnline
+                  ? 'Offline'
+                  : isSignedIn
+                    ? pendingCount === 0
+                      ? 'Sincronizado'
+                      : 'Sincronizar'
+                    : 'Local'
+            }
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors min-h-[32px] whitespace-nowrap shrink-0 ${
               !isOnline
                 ? 'bg-slate-100 text-slate-600 border border-slate-200'
@@ -89,7 +109,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             ) : (
               <CloudOff className="h-3.5 w-3.5" />
             )}
-            <span>
+            <span className={isInstalled ? 'inline' : 'hidden sm:inline'}>
               {isSyncing
                 ? 'Sincronizando'
                 : !isOnline

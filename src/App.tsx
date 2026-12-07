@@ -8,6 +8,7 @@ import { HistoryTab } from './components/HistoryTab';
 import { HomeTab } from './components/HomeTab';
 import { PixTab } from './components/PixTab';
 import { ProductsTab } from './components/ProductsTab';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsTab } from './components/ReportsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { TransactionModal } from './components/TransactionModal';
@@ -87,6 +88,7 @@ export default function App() {
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
+  const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
 
   const refreshLocalState = useCallback(async () => {
     const [prods, txs, cfg] = await Promise.all([
@@ -498,6 +500,7 @@ export default function App() {
     <div className="min-h-screen bg-[#f6f8fa] text-slate-900">
       <HeaderBar
         businessName={settings.businessName}
+        appName={appConfig.appName}
         pendingCount={pendingCount}
         isOnline={isOnline}
         isSignedIn={!!user}
@@ -523,6 +526,14 @@ export default function App() {
 
       <main className="lg:pl-64 pb-24 lg:pb-10">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 space-y-4">
+          {!installBannerDismissed && activeTab === 'inicio' && (
+            <PWAInstallButton
+              variant="banner"
+              appName={appConfig.appName}
+              onDismissBanner={() => setInstallBannerDismissed(true)}
+            />
+          )}
+
           {accountStatus === 'suspended' && role === 'user' && (
             <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs sm:text-sm text-rose-800">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />

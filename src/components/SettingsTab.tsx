@@ -14,7 +14,6 @@ import {
   LogOut,
   MessageCircle,
   ShieldCheck,
-  Smartphone,
   Store,
   Trash2,
   Upload,
@@ -24,6 +23,7 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { formatAuthError } from '../lib/firebase';
 import { formatSyncTimestamp } from '../lib/formatters';
+import { PWAInstallButton } from './PWAInstallButton';
 import type {
   AccountStatus,
   BusinessSettings,
@@ -80,8 +80,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onClearLocalData,
   onOpenAdminPanel,
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const { isInstalled } = usePWAInstall();
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [showBusinessForm, setShowBusinessForm] = useState(false);
   const [businessInput, setBusinessInput] = useState(settings.businessName);
@@ -379,56 +378,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 <div className="text-xs text-slate-500">Você está usando o app instalado</div>
               </div>
             </div>
-          ) : isInstallable ? (
-            <div className="flex items-center justify-between gap-3 rounded-3xl border border-teal-200 bg-teal-50/50 p-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e2f7f2] text-[#14b898]">
-                  <Smartphone className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900">Instalar no celular</div>
-                  <div className="text-xs text-slate-500">Use rápido e offline na tela inicial</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={install}
-                className="shrink-0 rounded-2xl bg-[#14b898] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#0f9f83] transition min-h-[40px]"
-              >
-                Instalar
-              </button>
-            </div>
-          ) : isIOS ? (
-            <div className="flex items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700">
-                  <Smartphone className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900">Instalar no iPhone</div>
-                  <div className="text-xs text-slate-500">Adicione à tela inicial do Safari</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(true)}
-                className="shrink-0 rounded-2xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[40px]"
-              >
-                Como instalar
-              </button>
-            </div>
           ) : (
-            <div className="flex items-center gap-3.5 rounded-3xl border border-slate-200/70 bg-white p-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e6faf6] text-[#14b898]">
-                <Smartphone className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-slate-900">Banco Local no Celular Ativo</div>
-                <div className="text-xs text-slate-500">
-                  Dados salvos no navegador e disponíveis mesmo offline
-                </div>
-              </div>
-            </div>
+            <PWAInstallButton variant="card" appName={appConfig.appName} />
           )}
 
           {/* Meu Negócio */}
@@ -564,32 +515,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               className="w-full rounded-2xl bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800 min-h-[44px]"
             >
               Entendi
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* iOS Install Guide Modal */}
-      {showIOSGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowIOSGuide(false);
-          }}
-        >
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl space-y-3">
-            <h3 className="text-lg font-bold text-slate-900">Instalar no iPhone / iPad</h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              1. Toque no botão <strong>Compartilhar</strong> na barra do Safari.
-              <br />
-              2. Role para baixo e toque em <strong>Adicionar à Tela de Início</strong>.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowIOSGuide(false)}
-              className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold text-slate-800 hover:bg-slate-200 min-h-[44px]"
-            >
-              Fechar
             </button>
           </div>
         </div>
