@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   Clock,
   Pencil,
+  Plus,
   QrCode,
   Search,
   Trash2,
@@ -16,6 +17,7 @@ type HistoryFilter = 'all' | 'sales' | 'expenses' | 'pix';
 interface HistoryTabProps {
   transactions: Transaction[];
   pendingCount: number;
+  onOpenSaleModal: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => Promise<void>;
 }
@@ -23,6 +25,7 @@ interface HistoryTabProps {
 export const HistoryTab: React.FC<HistoryTabProps> = ({
   transactions,
   pendingCount,
+  onOpenSaleModal,
   onEditTransaction,
   onDeleteTransaction,
 }) => {
@@ -64,7 +67,19 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Histórico</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Histórico</h1>
+        {filter === 'sales' && (
+          <button
+            type="button"
+            onClick={onOpenSaleModal}
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-[#22c55e] px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#16a34a] active:scale-[0.98] transition min-h-[40px]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nova Venda</span>
+          </button>
+        )}
+      </div>
 
       {/* Search Bar */}
       <div className="relative">

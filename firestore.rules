@@ -127,13 +127,15 @@ service cloud.firestore {
 
     function isValidTransaction(data, userId, transactionId) {
       return data.keys().hasAll(['id', 'ownerId', 'type', 'title', 'description', 'amount', 'occurredAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'type', 'title', 'description', 'productId', 'productName', 'quantity', 'unitCost', 'unitPrice', 'amount', 'occurredAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'type', 'title', 'description', 'category', 'paymentMethod', 'productId', 'productName', 'quantity', 'unitCost', 'unitPrice', 'amount', 'occurredAt', 'createdAt', 'updatedAt'])
         && data.id == transactionId
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
         && data.type is string && data.type.size() <= 20 && data.type in ['sale', 'expense', 'pix_in', 'pix_out']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.description is string && data.description.size() <= 240
+        && (!('category' in data) || (data.category is string && data.category.size() <= 20 && data.category in ['product', 'service']))
+        && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 20 && data.paymentMethod in ['cash', 'pix', 'debit', 'credit']))
         && (!('productId' in data) || (data.productId is string && data.productId.size() <= 64))
         && (!('productName' in data) || (data.productName is string && data.productName.size() <= 100))
         && (!('quantity' in data) || ((data.quantity is int || data.quantity is float) && data.quantity >= 1))
@@ -301,7 +303,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'productId', 'productName', 'quantity', 'unitCost', 'unitPrice', 'amount', 'occurredAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'paymentMethod', 'productId', 'productName', 'quantity', 'unitCost', 'unitPrice', 'amount', 'occurredAt', 'updatedAt']);
         allow delete: if isValidUid(userId) && isValidId(transactionId) && (
           (isVerifiedUser() && isOwner(userId)) || isSuperAdmin()
         );

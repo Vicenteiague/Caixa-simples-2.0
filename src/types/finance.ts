@@ -1,5 +1,9 @@
 export type TransactionType = 'sale' | 'expense' | 'pix_in' | 'pix_out';
 
+export type SaleCategory = 'product' | 'service';
+
+export type PaymentMethod = 'cash' | 'pix' | 'debit' | 'credit';
+
 export type SyncStatus = 'pending' | 'synced' | 'deleted';
 
 export type TabId = 'inicio' | 'pix' | 'produtos' | 'relatorios' | 'historico' | 'ajustes' | 'admin';
@@ -24,6 +28,8 @@ export interface Transaction {
   type: TransactionType;
   title: string;
   description: string;
+  category?: SaleCategory;
+  paymentMethod?: PaymentMethod;
   productId?: string;
   productName?: string;
   quantity?: number;

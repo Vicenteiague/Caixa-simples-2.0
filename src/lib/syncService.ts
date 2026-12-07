@@ -171,6 +171,12 @@ export async function pushPendingToCloud(user: User): Promise<{ pushedCount: num
           updatedAt: serverTimestamp(),
         };
 
+        if (tx.category) {
+          createPayload.category = tx.category;
+        }
+        if (tx.paymentMethod) {
+          createPayload.paymentMethod = tx.paymentMethod;
+        }
         if (tx.productId && ID_REGEX.test(tx.productId)) {
           createPayload.productId = tx.productId;
         }
@@ -192,6 +198,8 @@ export async function pushPendingToCloud(user: User): Promise<{ pushedCount: num
             await updateDoc(txRef, {
               title: safeTitle,
               description: safeDesc,
+              category: tx.category || deleteField(),
+              paymentMethod: tx.paymentMethod || deleteField(),
               productId: tx.productId && ID_REGEX.test(tx.productId) ? tx.productId : deleteField(),
               productName: tx.productName ? sanitizeField(tx.productName, 100) : deleteField(),
               quantity:
@@ -327,6 +335,15 @@ export async function pullFromCloud(user: User): Promise<{ pulledCount: number }
         type: data.type,
         title: String(data.title || 'Movimentação'),
         description: String(data.description || ''),
+        category:
+          data.category === 'product' || data.category === 'service' ? data.category : undefined,
+        paymentMethod:
+          data.paymentMethod === 'cash' ||
+          data.paymentMethod === 'pix' ||
+          data.paymentMethod === 'debit' ||
+          data.paymentMethod === 'credit'
+            ? data.paymentMethod
+            : undefined,
         productId: data.productId ? String(data.productId) : undefined,
         productName: data.productName ? String(data.productName) : undefined,
         quantity: typeof data.quantity === 'number' ? data.quantity : undefined,

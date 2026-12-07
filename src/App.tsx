@@ -10,7 +10,7 @@ import { PixTab } from './components/PixTab';
 import { ProductsTab } from './components/ProductsTab';
 import { ReportsTab } from './components/ReportsTab';
 import { SettingsTab } from './components/SettingsTab';
-import { TransactionModal } from './components/TransactionModal';
+import { TransactionModal, type TransactionSubmitPayload } from './components/TransactionModal';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   DEFAULT_APP_CONFIG,
@@ -369,24 +369,19 @@ export default function App() {
   }, []);
 
   const handleSaveTransaction = useCallback(
-    async (payload: {
-      type: TransactionType;
-      title: string;
-      description: string;
-      amount: number;
-      productId?: string;
-      productName?: string;
-      quantity?: number;
-      unitCost?: number;
-      unitPrice?: number;
-    }) => {
+    async (input: TransactionSubmitPayload | TransactionSubmitPayload[]) => {
       const now = Date.now();
-      if (editingTransaction) {
+      const list = Array.isArray(input) ? input : [input];
+
+      if (editingTransaction && list.length === 1) {
+        const payload = list[0];
         const updated: Transaction = {
           ...editingTransaction,
           type: payload.type,
           title: payload.title,
           description: payload.description,
+          category: payload.category,
+          paymentMethod: payload.paymentMethod,
           productId: payload.productId,
           productName: payload.productName,
           quantity: payload.quantity,
@@ -398,24 +393,30 @@ export default function App() {
         };
         await saveLocalTransaction(updated);
       } else {
-        const tx: Transaction = {
-          id: generateId('tx'),
-          type: payload.type,
-          title: payload.title,
-          description: payload.description,
-          productId: payload.productId,
-          productName: payload.productName,
-          quantity: payload.quantity,
-          unitCost: payload.unitCost,
-          unitPrice: payload.unitPrice,
-          amount: payload.amount,
-          occurredAt: now,
-          createdAt: now,
-          updatedAt: now,
-          syncStatus: 'pending',
-          cloudCreated: false,
-        };
-        await saveLocalTransaction(tx);
+        for (let i = 0; i < list.length; i += 1) {
+          const payload = list[i];
+          const ts = now + i;
+          const tx: Transaction = {
+            id: generateId('tx'),
+            type: payload.type,
+            title: payload.title,
+            description: payload.description,
+            category: payload.category,
+            paymentMethod: payload.paymentMethod,
+            productId: payload.productId,
+            productName: payload.productName,
+            quantity: payload.quantity,
+            unitCost: payload.unitCost,
+            unitPrice: payload.unitPrice,
+            amount: payload.amount,
+            occurredAt: ts,
+            createdAt: ts,
+            updatedAt: ts,
+            syncStatus: 'pending',
+            cloudCreated: false,
+          };
+          await saveLocalTransaction(tx);
+        }
       }
       await refreshLocalState();
     },
@@ -614,6 +615,7 @@ export default function App() {
             <HistoryTab
               transactions={visibleTransactions}
               pendingCount={pendingCount}
+              onOpenSaleModal={() => handleOpenModal('sale')}
               onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />

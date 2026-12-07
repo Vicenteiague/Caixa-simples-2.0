@@ -289,6 +289,18 @@
           "description": "Optional note or detail.",
           "maxLength": 240
         },
+        "category": {
+          "type": "string",
+          "enum": ["product", "service"],
+          "description": "Sale category (product or service).",
+          "maxLength": 20
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "pix", "debit", "credit"],
+          "description": "Payment method for the sale.",
+          "maxLength": 20
+        },
         "productId": {
           "type": "string",
           "description": "Linked product ID when type is sale.",
