@@ -6,7 +6,6 @@ import { BottomNav } from './components/BottomNav';
 import { HeaderBar } from './components/HeaderBar';
 import { HistoryTab } from './components/HistoryTab';
 import { HomeTab } from './components/HomeTab';
-import { LandingPage } from './components/LandingPage';
 import { PixTab } from './components/PixTab';
 import { ProductsTab } from './components/ProductsTab';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -64,7 +63,7 @@ const INITIAL_SETTINGS: BusinessSettings = {
   cloudCreated: false,
 };
 
-function CashflowApp() {
+export default function App() {
   const isOnline = useOnlineStatus();
   const [activeTab, setActiveTab] = useState<TabId>('inicio');
 
@@ -646,17 +645,4 @@ function CashflowApp() {
       />
     </div>
   );
-}
-
-export default function App() {
-  const isAppRoute =
-    typeof window !== 'undefined' &&
-    (window.location.pathname.startsWith('/app') ||
-      new URLSearchParams(window.location.search).has('app'));
-
-  if (isAppRoute) {
-    return <CashflowApp />;
-  }
-
-  return <LandingPage />;
 }

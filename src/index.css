@@ -1,29 +1,15 @@
 @import "tailwindcss";
 
-:root {
-  --font-display: 'Playfair Display', Georgia, serif;
-  --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --text-hero: clamp(38px, 6vw, 72px);
-  --text-h1: clamp(28px, 4vw, 52px);
-  --text-h3: clamp(17px, 2vw, 24px);
-  --text-body: clamp(14px, 1.2vw, 17px);
-}
-
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
-
   body {
-    font-family: var(--font-body);
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: #f6f8fa;
     color: #111827;
     -webkit-tap-highlight-color: transparent;
   }
 
   .font-mono-num {
-    font-family: var(--font-mono);
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
   }
 
@@ -32,77 +18,6 @@
   }
 }
 
-.font-display {
-  font-family: var(--font-display);
-  letter-spacing: -0.02em;
-}
-
-.font-mono-pro {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.text-hero {
-  font-size: var(--text-hero);
-  line-height: 1.05;
-  letter-spacing: -0.025em;
-}
-
-.text-h1 {
-  font-size: var(--text-h1);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-
-.text-h3 {
-  font-size: var(--text-h3);
-  line-height: 1.3;
-}
-
-.text-body-pro {
-  font-size: var(--text-body);
-  line-height: 1.75;
-}
-
-.text-balance {
-  text-wrap: balance;
-}
-
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.wa-float {
-  position: fixed;
-  bottom: 24px;
-  right: 24px;
-  width: 58px;
-  height: 58px;
-  background-color: #00c800;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 45;
-  transition: background-color 0.3s ease, transform 0.2s ease;
-  box-shadow: 0 8px 24px rgba(0, 200, 0, 0.35);
-}
-
-.wa-float:hover {
-  background-color: #009600;
-  transform: translateY(-2px);
-}
-
-.wa-icon {
-  width: 30px;
-  height: 30px;
-  fill: #fff;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
 }
