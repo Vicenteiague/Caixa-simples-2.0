@@ -3,7 +3,7 @@ import { Download, MoreVertical, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'sidebar' | 'banner' | 'card';
+  variant?: 'header' | 'sidebar' | 'banner' | 'card' | 'inline';
   appName?: string;
   onDismissBanner?: () => void;
 }
@@ -127,6 +127,22 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           className="inline-flex items-center gap-1 rounded-full bg-[#14b898] px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#0f9f83] active:scale-[0.98] transition min-h-[32px] whitespace-nowrap shrink-0"
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
+          <span>Instalar App</span>
+        </button>
+        {renderModal()}
+      </>
+    );
+  }
+
+  if (variant === 'inline') {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={handleInstallClick}
+          className="inline-flex items-center gap-2 rounded-2xl bg-[#14b898] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0f9f83] active:scale-[0.98] transition min-h-[42px] whitespace-nowrap shrink-0"
+        >
+          <Download className="h-4 w-4 shrink-0" />
           <span>Instalar App</span>
         </button>
         {renderModal()}

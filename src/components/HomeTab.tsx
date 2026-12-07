@@ -1,30 +1,40 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDownCircle,
   ArrowUpCircle,
   ChevronRight,
   Minus,
+  Pencil,
   Plus,
   QrCode,
+  Trash2,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { formatBRL, formatShortDate, isSameLocalDay } from '../lib/formatters';
 import type { Transaction, TransactionType } from '../types/finance';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeTabProps {
   firstName: string;
+  appName: string;
   transactions: Transaction[];
   onOpenModal: (mode: TransactionType) => void;
+  onEditTransaction: (tx: Transaction) => void;
+  onDeleteTransaction: (id: string) => Promise<void>;
   onGoToHistory: () => void;
 }
 
 export const HomeTab: React.FC<HomeTabProps> = ({
   firstName,
+  appName,
   transactions,
   onOpenModal,
+  onEditTransaction,
+  onDeleteTransaction,
   onGoToHistory,
 }) => {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const now = Date.now();
   const todayTransactions = transactions.filter((tx) => isSameLocalDay(tx.occurredAt, now));
 
@@ -51,11 +61,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Olá, {firstName || 'Empreendedor'}! 👋
-        </h1>
-        <p className="mt-0.5 text-sm text-slate-500">Veja como está seu caixa hoje</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 truncate">
+            Olá, {firstName || 'Empreendedor'}! 👋
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500">Veja como está seu caixa hoje</p>
+        </div>
+
+        <PWAInstallButton variant="inline" appName={appName} />
       </div>
 
       {/* 2x2 Mobile / 4-col Desktop KPI Grid */}
@@ -164,42 +178,95 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             {recentTransactions.map((tx) => {
               const isIncoming = tx.type === 'sale' || tx.type === 'pix_in';
               const isPix = tx.type === 'pix_in' || tx.type === 'pix_out';
+              const isConfirming = confirmDeleteId === tx.id;
 
               return (
-                <div key={tx.id} className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-                        isPix
-                          ? 'bg-blue-50 text-blue-600'
-                          : isIncoming
-                            ? 'bg-emerald-50 text-emerald-600'
-                            : 'bg-rose-50 text-rose-600'
-                      }`}
-                    >
-                      {isPix ? (
-                        <QrCode className="h-5 w-5" />
-                      ) : isIncoming ? (
-                        <ArrowUpCircle className="h-5 w-5" />
-                      ) : (
-                        <ArrowDownCircle className="h-5 w-5" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-slate-900">{tx.title}</div>
-                      <div className="truncate text-xs text-slate-500">
-                        {formatShortDate(tx.occurredAt)}
-                        {tx.description ? ` • ${tx.description}` : ''}
+                <div key={tx.id} className="py-3 first:pt-1 last:pb-1 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                          isPix
+                            ? 'bg-blue-50 text-blue-600'
+                            : isIncoming
+                              ? 'bg-emerald-50 text-emerald-600'
+                              : 'bg-rose-50 text-rose-600'
+                        }`}
+                      >
+                        {isPix ? (
+                          <QrCode className="h-5 w-5" />
+                        ) : isIncoming ? (
+                          <ArrowUpCircle className="h-5 w-5" />
+                        ) : (
+                          <ArrowDownCircle className="h-5 w-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-slate-900">{tx.title}</div>
+                        <div className="truncate text-xs text-slate-500">
+                          {formatShortDate(tx.occurredAt)}
+                          {tx.description ? ` • ${tx.description}` : ''}
+                          {tx.quantity && tx.quantity > 1 ? ` (${tx.quantity}x)` : ''}
+                        </div>
                       </div>
                     </div>
+                    <div
+                      className={`shrink-0 text-sm font-bold tabular-nums ${
+                        isIncoming ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {isIncoming ? '+' : '-'}
+                      {formatBRL(tx.amount)}
+                    </div>
                   </div>
-                  <div
-                    className={`shrink-0 text-sm font-bold tabular-nums ${
-                      isIncoming ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    {isIncoming ? '+' : '-'}
-                    {formatBRL(tx.amount)}
+
+                  <div className="flex items-center justify-end gap-2">
+                    {isConfirming ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 min-h-[34px]"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteTransaction(tx.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 min-h-[34px]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Confirmar</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            onEditTransaction(tx);
+                          }}
+                          aria-label={`Editar ${tx.title}`}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 transition-colors min-h-[34px]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(tx.id)}
+                          aria-label={`Apagar ${tx.title}`}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200/80 bg-rose-50/70 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-100 transition-colors min-h-[34px]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );

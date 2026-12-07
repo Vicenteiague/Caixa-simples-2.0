@@ -5,7 +5,10 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
+let globalDeferredPrompt: BeforeInstallPromptEvent | null =
+  typeof window !== 'undefined'
+    ? (window as unknown as { __pwaPrompt?: BeforeInstallPromptEvent | null }).__pwaPrompt || null
+    : null;
 let globalIsInstalled = false;
 const listeners = new Set<() => void>();
 
@@ -35,12 +38,15 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
     globalDeferredPrompt = e as BeforeInstallPromptEvent;
+    (window as unknown as { __pwaPrompt?: BeforeInstallPromptEvent | null }).__pwaPrompt =
+      globalDeferredPrompt;
     notifyListeners();
   });
 
   window.addEventListener('appinstalled', () => {
     globalIsInstalled = true;
     globalDeferredPrompt = null;
+    (window as unknown as { __pwaPrompt?: BeforeInstallPromptEvent | null }).__pwaPrompt = null;
     notifyListeners();
   });
 

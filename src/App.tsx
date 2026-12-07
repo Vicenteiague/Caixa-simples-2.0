@@ -8,7 +8,6 @@ import { HistoryTab } from './components/HistoryTab';
 import { HomeTab } from './components/HomeTab';
 import { PixTab } from './components/PixTab';
 import { ProductsTab } from './components/ProductsTab';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsTab } from './components/ReportsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { TransactionModal } from './components/TransactionModal';
@@ -85,10 +84,10 @@ export default function App() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<TransactionType>('sale');
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
-  const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
 
   const refreshLocalState = useCallback(async () => {
     const [prods, txs, cfg] = await Promise.all([
@@ -358,11 +357,18 @@ export default function App() {
   }, [activeTab]);
 
   const handleOpenModal = useCallback((mode: TransactionType) => {
+    setEditingTransaction(null);
     setModalMode(mode);
     setModalOpen(true);
   }, []);
 
-  const handleAddTransaction = useCallback(
+  const handleEditTransaction = useCallback((tx: Transaction) => {
+    setEditingTransaction(tx);
+    setModalMode(tx.type);
+    setModalOpen(true);
+  }, []);
+
+  const handleSaveTransaction = useCallback(
     async (payload: {
       type: TransactionType;
       title: string;
@@ -375,27 +381,45 @@ export default function App() {
       unitPrice?: number;
     }) => {
       const now = Date.now();
-      const tx: Transaction = {
-        id: generateId('tx'),
-        type: payload.type,
-        title: payload.title,
-        description: payload.description,
-        productId: payload.productId,
-        productName: payload.productName,
-        quantity: payload.quantity,
-        unitCost: payload.unitCost,
-        unitPrice: payload.unitPrice,
-        amount: payload.amount,
-        occurredAt: now,
-        createdAt: now,
-        updatedAt: now,
-        syncStatus: 'pending',
-        cloudCreated: false,
-      };
-      await saveLocalTransaction(tx);
+      if (editingTransaction) {
+        const updated: Transaction = {
+          ...editingTransaction,
+          type: payload.type,
+          title: payload.title,
+          description: payload.description,
+          productId: payload.productId,
+          productName: payload.productName,
+          quantity: payload.quantity,
+          unitCost: payload.unitCost,
+          unitPrice: payload.unitPrice,
+          amount: payload.amount,
+          updatedAt: now,
+          syncStatus: 'pending',
+        };
+        await saveLocalTransaction(updated);
+      } else {
+        const tx: Transaction = {
+          id: generateId('tx'),
+          type: payload.type,
+          title: payload.title,
+          description: payload.description,
+          productId: payload.productId,
+          productName: payload.productName,
+          quantity: payload.quantity,
+          unitCost: payload.unitCost,
+          unitPrice: payload.unitPrice,
+          amount: payload.amount,
+          occurredAt: now,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'pending',
+          cloudCreated: false,
+        };
+        await saveLocalTransaction(tx);
+      }
       await refreshLocalState();
     },
-    [refreshLocalState]
+    [editingTransaction, refreshLocalState]
   );
 
   const handleDeleteTransaction = useCallback(
@@ -526,14 +550,6 @@ export default function App() {
 
       <main className="lg:pl-64 pb-24 lg:pb-10">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 space-y-4">
-          {!installBannerDismissed && activeTab === 'inicio' && (
-            <PWAInstallButton
-              variant="banner"
-              appName={appConfig.appName}
-              onDismissBanner={() => setInstallBannerDismissed(true)}
-            />
-          )}
-
           {accountStatus === 'suspended' && role === 'user' && (
             <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs sm:text-sm text-rose-800">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
@@ -565,14 +581,22 @@ export default function App() {
           {activeTab === 'inicio' && (
             <HomeTab
               firstName={firstName}
+              appName={appConfig.appName}
               transactions={visibleTransactions}
               onOpenModal={handleOpenModal}
+              onEditTransaction={handleEditTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
               onGoToHistory={() => setActiveTab('historico')}
             />
           )}
 
           {activeTab === 'pix' && (
-            <PixTab transactions={visibleTransactions} onOpenModal={handleOpenModal} />
+            <PixTab
+              transactions={visibleTransactions}
+              onOpenModal={handleOpenModal}
+              onEditTransaction={handleEditTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
+            />
           )}
 
           {activeTab === 'produtos' && (
@@ -590,6 +614,7 @@ export default function App() {
             <HistoryTab
               transactions={visibleTransactions}
               pendingCount={pendingCount}
+              onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />
           )}
@@ -639,9 +664,13 @@ export default function App() {
       <TransactionModal
         isOpen={modalOpen}
         mode={modalMode}
+        editingTransaction={editingTransaction}
         products={visibleProducts}
-        onClose={() => setModalOpen(false)}
-        onSubmit={handleAddTransaction}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingTransaction(null);
+        }}
+        onSubmit={handleSaveTransaction}
       />
     </div>
   );

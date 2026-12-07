@@ -22,6 +22,13 @@
   </head>
   <body class="bg-[#f6f8fa] text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
     <div id="root"></div>
+    <script>
+      window.__pwaPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__pwaPrompt = e;
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

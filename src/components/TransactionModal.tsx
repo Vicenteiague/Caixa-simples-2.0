@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { formatBRL, parseCurrencyInput } from '../lib/formatters';
-import type { Product, TransactionType } from '../types/finance';
+import type { Product, Transaction, TransactionType } from '../types/finance';
 
 interface TransactionModalProps {
   isOpen: boolean;
   mode: TransactionType;
+  editingTransaction?: Transaction | null;
   products: Product[];
   onClose: () => void;
   onSubmit: (payload: {
@@ -21,9 +22,17 @@ interface TransactionModalProps {
   }) => Promise<void>;
 }
 
+const DEFAULT_DESCRIPTIONS = new Set([
+  'Venda avulsa',
+  'Saída de caixa',
+  'Entrada via Pix',
+  'Saída via Pix',
+]);
+
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   mode,
+  editingTransaction = null,
   products,
   onClose,
   onSubmit,
@@ -37,13 +46,29 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedProductId('');
-    setQuantity(1);
-    setAmountInput('');
-    setDescription('');
+
+    if (editingTransaction) {
+      const matchedProduct = editingTransaction.productId
+        ? products.find((p) => p.id === editingTransaction.productId)
+        : undefined;
+      setSelectedProductId(matchedProduct ? matchedProduct.id : '');
+      setQuantity(matchedProduct ? editingTransaction.quantity ?? 1 : 1);
+      setAmountInput(editingTransaction.amount.toFixed(2).replace('.', ','));
+
+      const rawDesc = editingTransaction.description || '';
+      const shouldClearDesc =
+        DEFAULT_DESCRIPTIONS.has(rawDesc) ||
+        (matchedProduct && rawDesc === editingTransaction.productName);
+      setDescription(shouldClearDesc ? '' : rawDesc);
+    } else {
+      setSelectedProductId('');
+      setQuantity(1);
+      setAmountInput('');
+      setDescription('');
+    }
     setError('');
     setIsSaving(false);
-  }, [isOpen, mode]);
+  }, [isOpen, mode, editingTransaction, products]);
 
   if (!isOpen) return null;
 
@@ -69,8 +94,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   };
 
-  const modalTitle =
-    mode === 'sale'
+  const modalTitle = editingTransaction
+    ? mode === 'sale'
+      ? 'Editar Venda'
+      : mode === 'expense'
+        ? 'Editar Despesa'
+        : mode === 'pix_in'
+          ? 'Editar Pix Recebido'
+          : 'Editar Pix Enviado'
+    : mode === 'sale'
       ? 'Nova Venda'
       : mode === 'expense'
         ? 'Nova Despesa'
@@ -284,7 +316,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             disabled={isSaving}
             className={`w-full rounded-2xl py-3.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] min-h-[48px] disabled:opacity-60 ${buttonColor}`}
           >
-            {isSaving ? 'Salvando...' : `Confirmar ${modalTitle}`}
+            {isSaving
+              ? 'Salvando...'
+              : editingTransaction
+                ? 'Salvar Alterações'
+                : `Confirmar ${modalTitle}`}
           </button>
         </form>
       </div>

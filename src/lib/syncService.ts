@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -191,6 +192,14 @@ export async function pushPendingToCloud(user: User): Promise<{ pushedCount: num
             await updateDoc(txRef, {
               title: safeTitle,
               description: safeDesc,
+              productId: tx.productId && ID_REGEX.test(tx.productId) ? tx.productId : deleteField(),
+              productName: tx.productName ? sanitizeField(tx.productName, 100) : deleteField(),
+              quantity:
+                typeof tx.quantity === 'number' && tx.quantity >= 1 ? tx.quantity : deleteField(),
+              unitCost:
+                typeof tx.unitCost === 'number' && tx.unitCost >= 0 ? tx.unitCost : deleteField(),
+              unitPrice:
+                typeof tx.unitPrice === 'number' && tx.unitPrice >= 0 ? tx.unitPrice : deleteField(),
               amount: safeAmount,
               occurredAt: safeOccurredAt,
               updatedAt: serverTimestamp(),

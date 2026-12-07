@@ -301,7 +301,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'amount', 'occurredAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'productId', 'productName', 'quantity', 'unitCost', 'unitPrice', 'amount', 'occurredAt', 'updatedAt']);
         allow delete: if isValidUid(userId) && isValidId(transactionId) && (
           (isVerifiedUser() && isOwner(userId)) || isSuperAdmin()
         );
