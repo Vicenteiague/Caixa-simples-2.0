@@ -38,6 +38,8 @@ interface SettingsTabProps {
   role: UserRole;
   accountStatus: AccountStatus;
   accountPlan: SubscriptionPlan;
+  trialDaysLeft: number;
+  trialExpired: boolean;
   appConfig: GlobalAppConfig;
   settings: BusinessSettings;
   pendingCount: number;
@@ -60,6 +62,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   role,
   accountStatus,
   accountPlan,
+  trialDaysLeft,
+  trialExpired,
   appConfig,
   settings,
   pendingCount,
@@ -142,8 +146,17 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const isTrialExpiredUser = role === 'user' && accountPlan === 'free' && trialExpired;
   const planLabel =
-    accountPlan === 'reseller' ? 'Revenda' : accountPlan === 'pro' ? 'Pro' : 'Gratuito';
+    accountPlan === 'reseller'
+      ? 'Revenda'
+      : accountPlan === 'pro'
+        ? 'Pro'
+        : isTrialExpiredUser
+          ? 'Trial 7d Expirado'
+          : role === 'user'
+            ? `Trial Grátis (${trialDaysLeft}d restante${trialDaysLeft === 1 ? '' : 's'})`
+            : 'Gratuito';
 
   return (
     <div className="space-y-4">
@@ -206,10 +219,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       Plano: <strong className="text-slate-700">{planLabel}</strong> ·{' '}
                       <strong
                         className={
-                          accountStatus === 'active' ? 'text-emerald-600' : 'text-rose-600'
+                          accountStatus === 'active' && !isTrialExpiredUser
+                            ? 'text-emerald-600'
+                            : 'text-rose-600'
                         }
                       >
-                        {accountStatus === 'active' ? 'Ativo' : 'Suspenso'}
+                        {accountStatus === 'suspended'
+                          ? 'Desativado'
+                          : isTrialExpiredUser
+                            ? 'Expirado'
+                            : 'Ativo'}
                       </strong>
                     </div>
                   </div>

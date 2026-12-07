@@ -54,6 +54,32 @@ export interface CloudUserRecord {
   businessName: string;
   status: AccountStatus;
   plan: SubscriptionPlan;
+  trialDays: number;
+  createdAtMs: number;
+}
+
+export interface AuthorizedClient {
+  id: string;
+  email: string;
+  name: string;
+  businessName: string;
+  active: boolean;
+  plan: SubscriptionPlan;
+  trialDays: number;
+  createdBy: string;
+  createdAtMs: number;
+}
+
+export interface UserAccessState {
+  role: UserRole;
+  adminRecord: AdminMember | null;
+  accountStatus: AccountStatus;
+  accountPlan: SubscriptionPlan;
+  trialDays: number;
+  trialDaysLeft: number;
+  trialExpired: boolean;
+  isAuthorizedClient: boolean;
+  hasCloudProfile: boolean;
 }
 
 export interface AdminMember {

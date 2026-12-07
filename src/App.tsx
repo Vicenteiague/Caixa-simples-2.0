@@ -73,6 +73,8 @@ export default function App() {
   const [adminRecord, setAdminRecord] = useState<AdminMember | null>(null);
   const [accountStatus, setAccountStatus] = useState<AccountStatus>('active');
   const [accountPlan, setAccountPlan] = useState<SubscriptionPlan>('free');
+  const [trialDaysLeft, setTrialDaysLeft] = useState(7);
+  const [trialExpired, setTrialExpired] = useState(false);
   const [appConfig, setAppConfig] = useState<GlobalAppConfig>(DEFAULT_APP_CONFIG);
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -115,9 +117,30 @@ export default function App() {
       .then(async (cred) => {
         if (cred?.user && navigator.onLine) {
           try {
-            await pushPendingToCloud(cred.user);
-            await pullFromCloud(cred.user);
-            await refreshLocalState();
+            const [access, cfg] = await Promise.all([
+              fetchUserAccessState(cred.user),
+              fetchGlobalAppConfig(),
+            ]);
+            setRole(access.role);
+            setAdminRecord(access.adminRecord);
+            setAccountStatus(access.accountStatus);
+            setAccountPlan(access.accountPlan);
+            setTrialDaysLeft(access.trialDaysLeft);
+            setTrialExpired(access.trialExpired);
+            setAppConfig(cfg);
+            const signupAllowed =
+              cfg.allowNewSignups || access.hasCloudProfile || access.isAuthorizedClient;
+            if (
+              access.role !== 'user' ||
+              (!cfg.maintenanceMode &&
+                access.accountStatus === 'active' &&
+                !access.trialExpired &&
+                signupAllowed)
+            ) {
+              await pushPendingToCloud(cred.user);
+              await pullFromCloud(cred.user);
+              await refreshLocalState();
+            }
           } catch (syncErr) {
             console.error('Post-redirect sync warning:', syncErr);
           }
@@ -134,6 +157,8 @@ export default function App() {
         setAdminRecord(null);
         setAccountStatus('active');
         setAccountPlan('free');
+        setTrialDaysLeft(7);
+        setTrialExpired(false);
         setAuthReady(true);
         return;
       }
@@ -149,6 +174,8 @@ export default function App() {
           setAdminRecord(access.adminRecord);
           setAccountStatus(access.accountStatus);
           setAccountPlan(access.accountPlan);
+          setTrialDaysLeft(access.trialDaysLeft);
+          setTrialExpired(access.trialExpired);
         } catch {
           if (isSuperAdminUser(firebaseUser)) {
             setRole('superadmin');
@@ -191,11 +218,17 @@ export default function App() {
       return false;
     }
     if (accountStatus === 'suspended') {
-      setSyncMessage('Conta suspensa na nuvem. Entre em contato com o suporte.');
+      setSyncMessage('Conta desativada pelo administrador. Entre em contato com o suporte.');
+      return false;
+    }
+    if (trialExpired) {
+      setSyncMessage(
+        'Seu período de teste grátis de 7 dias expirou. Peça a ativação da sua licença ao suporte.'
+      );
       return false;
     }
     return true;
-  }, [role, appConfig.maintenanceMode, accountStatus]);
+  }, [role, appConfig.maintenanceMode, accountStatus, trialExpired]);
 
   const handlePushSync = useCallback(async () => {
     if (!user || !isOnline) return;
@@ -265,16 +298,41 @@ export default function App() {
     if (cred?.user && navigator.onLine) {
       setIsSyncing(true);
       try {
-        const access = await fetchUserAccessState(cred.user);
+        const [access, cfg] = await Promise.all([
+          fetchUserAccessState(cred.user),
+          fetchGlobalAppConfig(),
+        ]);
         setRole(access.role);
         setAdminRecord(access.adminRecord);
         setAccountStatus(access.accountStatus);
         setAccountPlan(access.accountPlan);
+        setTrialDaysLeft(access.trialDaysLeft);
+        setTrialExpired(access.trialExpired);
+        setAppConfig(cfg);
 
-        if (access.role !== 'user' || (!appConfig.maintenanceMode && access.accountStatus === 'active')) {
+        const signupAllowed =
+          cfg.allowNewSignups || access.hasCloudProfile || access.isAuthorizedClient;
+
+        if (
+          access.role !== 'user' ||
+          (!cfg.maintenanceMode &&
+            access.accountStatus === 'active' &&
+            !access.trialExpired &&
+            signupAllowed)
+        ) {
           await pushPendingToCloud(cred.user);
           await pullFromCloud(cred.user);
           await refreshLocalState();
+        } else if (!signupAllowed) {
+          setSyncMessage(
+            'Novos cadastros estão pausados. Solicite ao administrador a liberação do seu e-mail.'
+          );
+        } else if (access.trialExpired) {
+          setSyncMessage(
+            'Seu teste grátis de 7 dias expirou. Seus dados locais continuam salvos no aparelho.'
+          );
+        } else if (access.accountStatus === 'suspended') {
+          setSyncMessage('Conta desativada pelo administrador.');
         }
       } catch (syncErr) {
         console.error('Post-login sync warning:', syncErr);
@@ -283,7 +341,7 @@ export default function App() {
         setIsSyncing(false);
       }
     }
-  }, [appConfig.maintenanceMode, refreshLocalState]);
+  }, [refreshLocalState]);
 
   const handleGoogleRedirectSignIn = useCallback(async () => {
     await signInWithRedirect(auth, googleProvider);
@@ -469,8 +527,19 @@ export default function App() {
             <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs sm:text-sm text-rose-800">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
               <div>
-                <strong>Sincronização suspensa pelo administrador.</strong> Seus registros locais
+                <strong>Conta desativada pelo administrador.</strong> Seus registros locais
                 continuam salvos no aparelho. {appConfig.supportContact && `Suporte: ${appConfig.supportContact}`}
+              </div>
+            </div>
+          )}
+
+          {accountStatus !== 'suspended' && trialExpired && role === 'user' && (
+            <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs sm:text-sm text-amber-900">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+              <div>
+                <strong>Seu período de teste grátis de 7 dias expirou.</strong> Seus registros
+                locais continuam salvos no aparelho. Solicite a ativação para continuar usando a nuvem.{' '}
+                {appConfig.supportContact && `Suporte: ${appConfig.supportContact}`}
               </div>
             </div>
           )}
@@ -520,6 +589,8 @@ export default function App() {
               role={role}
               accountStatus={accountStatus}
               accountPlan={accountPlan}
+              trialDaysLeft={trialDaysLeft}
+              trialExpired={trialExpired}
               appConfig={appConfig}
               settings={settings}
               pendingCount={pendingCount}

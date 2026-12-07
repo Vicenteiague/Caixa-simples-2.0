@@ -3,9 +3,13 @@ import {
   Activity,
   AlertCircle,
   Ban,
+  CalendarPlus,
   CheckCircle2,
+  Clock,
   Crown,
   Loader2,
+  Mail,
+  Power,
   RefreshCw,
   Search,
   Settings2,
@@ -16,19 +20,27 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  computeTrialInfo,
+  DEFAULT_TRIAL_DAYS,
   deleteCloudUser,
+  encodeEmailKey,
   inspectClientMetrics,
   listAllAdmins,
+  listAllAuthorizedClients,
   listAllCloudUsers,
   removeAdminMember,
+  removeAuthorizedClient,
   saveGlobalAppConfig,
   SUPER_ADMIN_EMAIL,
   updateCloudUserAccess,
   upsertAdminMember,
+  upsertAuthorizedClient,
 } from '../lib/adminService';
 import { formatBRL } from '../lib/formatters';
 import type {
+  AccountStatus,
   AdminMember,
+  AuthorizedClient,
   CloudUserRecord,
   GlobalAppConfig,
   SubscriptionPlan,
@@ -44,7 +56,24 @@ interface AdminTabProps {
   onAppConfigUpdated: (next: GlobalAppConfig) => void;
 }
 
-type AdminSection = 'users' | 'admins' | 'config';
+type AdminSection = 'users' | 'add_client' | 'admins' | 'config';
+
+interface UnifiedClientRow {
+  key: string;
+  email: string;
+  displayName: string;
+  businessName: string;
+  uid: string | null;
+  authorizedClientId: string | null;
+  status: AccountStatus;
+  plan: SubscriptionPlan;
+  trialDays: number;
+  createdAtMs: number;
+  trialDaysLeft: number;
+  trialExpired: boolean;
+}
+
+const MS_PER_DAY = 86_400_000;
 
 export const AdminTab: React.FC<AdminTabProps> = ({
   currentUserUid,
@@ -60,18 +89,27 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
   const [section, setSection] = useState<AdminSection>('users');
   const [users, setUsers] = useState<CloudUserRecord[]>([]);
+  const [authorizedClients, setAuthorizedClients] = useState<AuthorizedClient[]>([]);
   const [admins, setAdmins] = useState<AdminMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
-  const [busyUid, setBusyUid] = useState<string | null>(null);
-  const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [inspectedMetrics, setInspectedMetrics] = useState<
     Record<string, { productCount: number; transactionCount: number; totalVolume: number }>
   >({});
+
+  // Add Client by Email form
+  const [clientEmail, setClientEmail] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [clientBusiness, setClientBusiness] = useState('');
+  const [clientPlan, setClientPlan] = useState<SubscriptionPlan>('free');
+  const [clientActive, setClientActive] = useState(true);
+  const [savingClient, setSavingClient] = useState(false);
 
   // New/Manual Admin form (SuperAdmin only)
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -98,8 +136,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     setLoading(true);
     setErrorMsg('');
     try {
-      const userList = await listAllCloudUsers();
+      const [userList, authList] = await Promise.all([
+        listAllCloudUsers(),
+        listAllAuthorizedClients(),
+      ]);
       setUsers(userList);
+      setAuthorizedClients(authList);
       if (isSuperAdmin) {
         const adminList = await listAllAdmins();
         setAdmins(adminList);
@@ -117,80 +159,272 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
   const adminUidSet = useMemo(() => new Set(admins.map((a) => a.uid)), [admins]);
 
-  const filteredUsers = useMemo(() => {
+  const unifiedClients = useMemo<UnifiedClientRow[]>(() => {
+    const map = new Map<string, UnifiedClientRow>();
+
+    for (const u of users) {
+      const normalizedEmail = u.email.trim().toLowerCase();
+      const mapKey = normalizedEmail || `uid:${u.uid}`;
+      const trial = computeTrialInfo(u.plan, u.createdAtMs, u.trialDays);
+      map.set(mapKey, {
+        key: mapKey,
+        email: normalizedEmail || u.email,
+        displayName: u.displayName,
+        businessName: u.businessName,
+        uid: u.uid,
+        authorizedClientId: null,
+        status: u.status,
+        plan: u.plan,
+        trialDays: u.trialDays,
+        createdAtMs: u.createdAtMs,
+        trialDaysLeft: trial.trialDaysLeft,
+        trialExpired: trial.trialExpired,
+      });
+    }
+
+    for (const c of authorizedClients) {
+      const normalizedEmail = c.email.trim().toLowerCase();
+      const mapKey = normalizedEmail || `client:${c.id}`;
+      const existing = map.get(mapKey);
+      const effectiveCreatedAt = c.createdAtMs || existing?.createdAtMs || 0;
+      const effectiveStatus: AccountStatus = c.active ? 'active' : 'suspended';
+      const trial = computeTrialInfo(c.plan, effectiveCreatedAt, c.trialDays);
+
+      map.set(mapKey, {
+        key: mapKey,
+        email: normalizedEmail,
+        displayName: existing?.displayName || c.name,
+        businessName: existing?.businessName || c.businessName,
+        uid: existing?.uid || null,
+        authorizedClientId: c.id,
+        status: effectiveStatus,
+        plan: c.plan,
+        trialDays: c.trialDays,
+        createdAtMs: effectiveCreatedAt,
+        trialDaysLeft: trial.trialDaysLeft,
+        trialExpired: trial.trialExpired,
+      });
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.email === SUPER_ADMIN_EMAIL) return -1;
+      if (b.email === SUPER_ADMIN_EMAIL) return 1;
+      return b.createdAtMs - a.createdAtMs;
+    });
+  }, [users, authorizedClients]);
+
+  const filteredClients = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return users.filter((u) => {
-      if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+    return unifiedClients.filter((c) => {
+      const isEffectivelyActive = c.status === 'active' && !c.trialExpired;
+      if (statusFilter === 'active' && !isEffectivelyActive) return false;
+      if (statusFilter === 'inactive' && isEffectivelyActive) return false;
       if (!q) return true;
       return (
-        u.displayName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.businessName.toLowerCase().includes(q) ||
-        u.uid.toLowerCase().includes(q)
+        c.email.toLowerCase().includes(q) ||
+        c.displayName.toLowerCase().includes(q) ||
+        c.businessName.toLowerCase().includes(q) ||
+        (c.uid || '').toLowerCase().includes(q)
       );
     });
-  }, [users, search, statusFilter]);
+  }, [unifiedClients, search, statusFilter]);
 
   const kpis = useMemo(() => {
-    const total = users.length;
-    const active = users.filter((u) => u.status === 'active').length;
-    const suspended = total - active;
-    const paid = users.filter((u) => u.plan !== 'free').length;
-    return { total, active, suspended, paid };
-  }, [users]);
+    const total = unifiedClients.length;
+    const active = unifiedClients.filter(
+      (c) => c.status === 'active' && !c.trialExpired
+    ).length;
+    const inactive = total - active;
+    const paid = unifiedClients.filter((c) => c.plan !== 'free').length;
+    return { total, active, inactive, paid };
+  }, [unifiedClients]);
 
-  const handleToggleStatus = async (target: CloudUserRecord) => {
+  const syncClientRecord = async (
+    target: UnifiedClientRow,
+    next: { status: AccountStatus; plan: SubscriptionPlan; trialDays: number }
+  ) => {
+    const tasks: Promise<unknown>[] = [];
+    if (target.uid) {
+      tasks.push(
+        updateCloudUserAccess(target.uid, {
+          status: next.status,
+          plan: next.plan,
+          businessName: target.businessName,
+          trialDays: next.trialDays,
+        })
+      );
+    }
+    if (target.authorizedClientId) {
+      tasks.push(
+        upsertAuthorizedClient(currentUserUid, {
+          email: target.email,
+          name: target.displayName,
+          businessName: target.businessName,
+          active: next.status === 'active',
+          plan: next.plan,
+          trialDays: next.trialDays,
+        })
+      );
+    }
+    await Promise.all(tasks);
+  };
+
+  const handleToggleActive = async (target: UnifiedClientRow) => {
     if (!canManageUsers) return;
-    setBusyUid(target.uid);
+    setBusyKey(target.key);
     setFeedback('');
     setErrorMsg('');
-    const nextStatus = target.status === 'active' ? 'suspended' : 'active';
+
+    const isCurrentlyDisabled =
+      target.status === 'suspended' || (target.plan === 'free' && target.trialExpired);
+    const nextStatus: AccountStatus = isCurrentlyDisabled ? 'active' : 'suspended';
+    const nextPlan: SubscriptionPlan =
+      isCurrentlyDisabled && target.plan === 'free' && target.trialExpired
+        ? 'pro'
+        : target.plan;
+
     try {
-      await updateCloudUserAccess(target.uid, {
+      await syncClientRecord(target, {
         status: nextStatus,
-        plan: target.plan,
-        businessName: target.businessName,
+        plan: nextPlan,
+        trialDays: target.trialDays,
       });
-      setUsers((prev) =>
-        prev.map((u) => (u.uid === target.uid ? { ...u, status: nextStatus } : u))
-      );
+      await loadData();
       setFeedback(
         nextStatus === 'active'
-          ? `Conta de ${target.email} reativada.`
-          : `Conta de ${target.email} suspensa.`
+          ? nextPlan === 'pro' && target.trialExpired
+            ? `Cliente ${target.email} ativado no Plano Pro.`
+            : `Cliente ${target.email} ativado.`
+          : `Cliente ${target.email} desativado.`
       );
     } catch {
-      setErrorMsg('Sem permissão ou erro ao atualizar status da conta.');
+      setErrorMsg('Sem permissão ou erro ao atualizar status do cliente.');
     } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
-  const handleChangePlan = async (target: CloudUserRecord, nextPlan: SubscriptionPlan) => {
+  const handleExtendTrial7Days = async (target: UnifiedClientRow) => {
     if (!canManagePlans) return;
-    setBusyUid(target.uid);
+    setBusyKey(target.key);
+    setFeedback('');
+    setErrorMsg('');
+    const elapsedDays =
+      target.createdAtMs > 0
+        ? Math.max(0, Math.floor((Date.now() - target.createdAtMs) / MS_PER_DAY))
+        : 0;
+    const nextTrialDays = elapsedDays + DEFAULT_TRIAL_DAYS;
+
+    try {
+      await syncClientRecord(target, {
+        status: 'active',
+        plan: 'free',
+        trialDays: nextTrialDays,
+      });
+      await loadData();
+      setFeedback(`Trial de ${target.email} renovado por mais 7 dias.`);
+    } catch {
+      setErrorMsg('Erro ao renovar trial do cliente.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleChangePlan = async (target: UnifiedClientRow, nextPlan: SubscriptionPlan) => {
+    if (!canManagePlans) return;
+    setBusyKey(target.key);
     setFeedback('');
     setErrorMsg('');
     try {
-      await updateCloudUserAccess(target.uid, {
+      await syncClientRecord(target, {
         status: target.status,
         plan: nextPlan,
-        businessName: target.businessName,
+        trialDays: target.trialDays,
       });
-      setUsers((prev) =>
-        prev.map((u) => (u.uid === target.uid ? { ...u, plan: nextPlan } : u))
-      );
+      await loadData();
       setFeedback(`Plano de ${target.email} atualizado para ${nextPlan.toUpperCase()}.`);
     } catch {
       setErrorMsg('Erro ao atualizar o plano do cliente.');
     } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
-  const handlePromoteToAdmin = async (target: CloudUserRecord) => {
-    if (!isSuperAdmin) return;
-    setBusyUid(target.uid);
+  const handleAddClientByEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageUsers) return;
+    const cleanEmail = clientEmail.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMsg('Informe um e-mail válido do cliente.');
+      return;
+    }
+
+    setSavingClient(true);
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      const saved = await upsertAuthorizedClient(currentUserUid, {
+        email: cleanEmail,
+        name: clientName.trim() || cleanEmail.split('@')[0] || 'Cliente',
+        businessName: clientBusiness.trim() || 'Meu Negócio',
+        active: clientActive,
+        plan: clientPlan,
+        trialDays: DEFAULT_TRIAL_DAYS,
+      });
+
+      const matchingCloudUser = users.find(
+        (u) => u.email.trim().toLowerCase() === cleanEmail
+      );
+      if (matchingCloudUser) {
+        await updateCloudUserAccess(matchingCloudUser.uid, {
+          status: clientActive ? 'active' : 'suspended',
+          plan: clientPlan,
+          businessName:
+            clientBusiness.trim() || matchingCloudUser.businessName || 'Meu Negócio',
+          trialDays: DEFAULT_TRIAL_DAYS,
+        });
+      }
+
+      setClientEmail('');
+      setClientName('');
+      setClientBusiness('');
+      setClientPlan('free');
+      setClientActive(true);
+      await loadData();
+      setFeedback(`Cliente ${saved.email} adicionado com sucesso!`);
+    } catch {
+      setErrorMsg('Não foi possível adicionar o cliente. Verifique o e-mail informado.');
+    } finally {
+      setSavingClient(false);
+    }
+  };
+
+  const handleRemoveClient = async (target: UnifiedClientRow) => {
+    setBusyKey(target.key);
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      const tasks: Promise<unknown>[] = [];
+      if (target.authorizedClientId) {
+        tasks.push(removeAuthorizedClient(target.authorizedClientId));
+      }
+      if (target.uid && isSuperAdmin) {
+        tasks.push(deleteCloudUser(target.uid));
+      }
+      await Promise.all(tasks);
+      setConfirmDeleteKey(null);
+      await loadData();
+      setFeedback(`Cliente ${target.email} removido.`);
+    } catch {
+      setErrorMsg('Erro ao remover cliente.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePromoteToAdmin = async (target: UnifiedClientRow) => {
+    if (!isSuperAdmin || !target.uid) return;
+    setBusyKey(target.key);
     setFeedback('');
     setErrorMsg('');
     try {
@@ -207,7 +441,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     } catch {
       setErrorMsg('Erro ao promover administrador.');
     } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
@@ -221,7 +455,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       setErrorMsg('Informe o UID e o e-mail do administrador.');
       return;
     }
-    setBusyUid(uid);
+    setBusyKey(uid);
     setErrorMsg('');
     try {
       await upsertAdminMember(currentUserUid, {
@@ -240,7 +474,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     } catch {
       setErrorMsg('Verifique o UID (apenas letras, números, _ ou -) e o e-mail.');
     } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
@@ -249,7 +483,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     field: 'active' | 'canManageUsers' | 'canManagePlans'
   ) => {
     if (!isSuperAdmin) return;
-    setBusyUid(admin.uid);
+    setBusyKey(admin.uid);
     try {
       const updated = { ...admin, [field]: !admin[field] };
       await upsertAdminMember(currentUserUid, updated);
@@ -258,13 +492,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     } catch {
       setErrorMsg('Erro ao atualizar permissões do administrador.');
     } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
   const handleRemoveAdmin = async (admin: AdminMember) => {
     if (!isSuperAdmin) return;
-    setBusyUid(admin.uid);
+    setBusyKey(admin.uid);
     try {
       await removeAdminMember(admin.uid);
       setAdmins((prev) => prev.filter((a) => a.uid !== admin.uid));
@@ -272,35 +506,20 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     } catch {
       setErrorMsg('Erro ao remover administrador.');
     } finally {
-      setBusyUid(null);
-    }
-  };
-
-  const handleDeleteUser = async (target: CloudUserRecord) => {
-    if (!isSuperAdmin) return;
-    setBusyUid(target.uid);
-    try {
-      await deleteCloudUser(target.uid);
-      setUsers((prev) => prev.filter((u) => u.uid !== target.uid));
-      setConfirmDeleteUid(null);
-      setFeedback(`Registro de ${target.email} removido da nuvem.`);
-    } catch {
-      setErrorMsg('Erro ao excluir usuário.');
-    } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
   const handleInspectMetrics = async (uid: string) => {
     if (!isSuperAdmin) return;
-    setBusyUid(uid);
+    setBusyKey(uid);
     try {
       const metrics = await inspectClientMetrics(uid);
       setInspectedMetrics((prev) => ({ ...prev, [uid]: metrics }));
     } catch {
       setErrorMsg('Erro ao consultar métricas do cliente.');
     } finally {
-      setBusyUid(null);
+      setBusyKey(null);
     }
   };
 
@@ -361,16 +580,16 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       {/* KPI Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-2xl bg-white p-4 border border-slate-200/70">
-          <div className="text-xs font-medium text-slate-500">Total de Contas</div>
+          <div className="text-xs font-medium text-slate-500">Total de Clientes</div>
           <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">{kpis.total}</div>
         </div>
         <div className="rounded-2xl bg-white p-4 border border-slate-200/70">
-          <div className="text-xs font-medium text-slate-500">Licenças Ativas</div>
+          <div className="text-xs font-medium text-slate-500">Ativos / Em Trial</div>
           <div className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{kpis.active}</div>
         </div>
         <div className="rounded-2xl bg-white p-4 border border-slate-200/70">
-          <div className="text-xs font-medium text-slate-500">Contas Suspensas</div>
-          <div className="mt-1 text-2xl font-bold text-rose-600 tabular-nums">{kpis.suspended}</div>
+          <div className="text-xs font-medium text-slate-500">Desativados / Expirados</div>
+          <div className="mt-1 text-2xl font-bold text-rose-600 tabular-nums">{kpis.inactive}</div>
         </div>
         <div className="rounded-2xl bg-white p-4 border border-slate-200/70">
           <div className="text-xs font-medium text-slate-500">
@@ -382,47 +601,68 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         </div>
       </div>
 
-      {/* Sub-navigation for SuperAdmin */}
-      {isSuperAdmin && (
-        <div className="rounded-2xl bg-slate-200/70 p-1 grid grid-cols-3 gap-1">
-          <button
-            type="button"
-            onClick={() => setSection('users')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
-              section === 'users'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users className="h-4 w-4 shrink-0" />
-            <span>Clientes</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('admins')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
-              section === 'admins'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Shield className="h-4 w-4 shrink-0" />
-            <span>Admins</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('config')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
-              section === 'config'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Settings2 className="h-4 w-4 shrink-0" />
-            <span>App Global</span>
-          </button>
-        </div>
-      )}
+      {/* Sub-navigation */}
+      <div
+        className={`rounded-2xl bg-slate-200/70 p-1 grid gap-1 ${
+          isSuperAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setSection('users')}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
+            section === 'users'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Users className="h-4 w-4 shrink-0" />
+          <span>Clientes</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSection('add_client')}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
+            section === 'add_client'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <UserPlus className="h-4 w-4 shrink-0" />
+          <span>Add Cliente</span>
+        </button>
+
+        {isSuperAdmin && (
+          <>
+            <button
+              type="button"
+              onClick={() => setSection('admins')}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
+                section === 'admins'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Shield className="h-4 w-4 shrink-0" />
+              <span>Admins</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('config')}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition min-h-[42px] ${
+                section === 'config'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Settings2 className="h-4 w-4 shrink-0" />
+              <span>App Global</span>
+            </button>
+          </>
+        )}
+      </div>
 
       {feedback && (
         <div className="flex items-center gap-2 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs sm:text-sm font-semibold text-emerald-700">
@@ -438,7 +678,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         </div>
       )}
 
-      {/* SECTION 1: USERS / CLIENTS */}
+      {/* SECTION 1: CLIENTS EMAIL LIST WITH ACTIVATE / DEACTIVATE */}
       {section === 'users' && (
         <div className="space-y-3.5">
           <div className="flex flex-col sm:flex-row gap-2.5">
@@ -448,17 +688,17 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar cliente por nome, e-mail, negócio ou UID..."
+                placeholder="Buscar por e-mail, nome ou negócio..."
                 className="w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-[#14b898] focus:outline-none min-h-[44px]"
               />
             </div>
 
-            <div className="rounded-2xl bg-slate-200/70 p-1 grid grid-cols-3 gap-1 sm:w-64">
+            <div className="rounded-2xl bg-slate-200/70 p-1 grid grid-cols-3 gap-1 sm:w-72">
               {(
                 [
                   { id: 'all', label: 'Todos' },
                   { id: 'active', label: 'Ativos' },
-                  { id: 'suspended', label: 'Suspensos' },
+                  { id: 'inactive', label: 'Inativos' },
                 ] as const
               ).map((f) => (
                 <button
@@ -481,70 +721,90 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             <div className="rounded-3xl bg-white p-8 border border-slate-200/70 flex items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-[#14b898]" />
             </div>
-          ) : filteredUsers.length === 0 ? (
-            <div className="rounded-3xl bg-white p-8 border border-slate-200/70 text-center text-sm text-slate-500">
-              Nenhum usuário encontrado na nuvem ainda. Os clientes aparecem aqui após sincronizarem com Google.
+          ) : filteredClients.length === 0 ? (
+            <div className="rounded-3xl bg-white p-8 border border-slate-200/70 text-center space-y-3">
+              <p className="text-sm text-slate-500">
+                Nenhum cliente encontrado. Adicione um cliente pelo e-mail ou aguarde o primeiro login com Google.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSection('add_client')}
+                className="inline-flex items-center gap-2 rounded-2xl bg-[#14b898] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#0f9f83]"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Adicionar Cliente por E-mail</span>
+              </button>
             </div>
           ) : (
             <div className="space-y-3">
-              {filteredUsers.map((u) => {
-                const isTargetSuper = u.email.toLowerCase() === SUPER_ADMIN_EMAIL;
-                const isTargetAdmin = adminUidSet.has(u.uid);
+              {filteredClients.map((c) => {
+                const isTargetSuper = c.email === SUPER_ADMIN_EMAIL;
+                const isTargetAdmin = Boolean(c.uid && adminUidSet.has(c.uid));
                 const canEditTarget = isSuperAdmin || (!isTargetSuper && !isTargetAdmin);
-                const metrics = inspectedMetrics[u.uid];
+                const metrics = c.uid ? inspectedMetrics[c.uid] : undefined;
+                const isDisabledOrExpired =
+                  c.status === 'suspended' || (c.plan === 'free' && c.trialExpired);
+                const isBusy = busyKey === c.key || (c.uid ? busyKey === c.uid : false);
 
                 return (
                   <div
-                    key={u.uid}
+                    key={c.key}
                     className="rounded-3xl bg-white p-4 sm:p-5 border border-slate-200/70 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-bold text-slate-900 truncate">
-                            {u.businessName}
-                          </span>
-                          <span className="text-xs text-slate-400">·</span>
-                          <span className="text-xs font-semibold text-slate-600">
-                            {isTargetSuper
-                              ? 'SuperAdmin'
-                              : isTargetAdmin
-                                ? 'Admin'
-                                : 'Cliente'}
-                          </span>
-                          <span className="text-xs text-slate-400">·</span>
-                          <span
-                            className={`text-xs font-bold ${
-                              u.status === 'active' ? 'text-emerald-600' : 'text-rose-600'
-                            }`}
-                          >
-                            {u.status === 'active' ? 'Ativo' : 'Suspenso'}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-1 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Mail className="h-4 w-4 text-[#14b898] shrink-0" />
+                          <span className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                            {c.email || 'Sem e-mail'}
                           </span>
                         </div>
-                        <div className="text-xs sm:text-sm text-slate-600 truncate">
-                          {u.displayName} · {u.email}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400 truncate">
-                          UID: {u.uid}
+
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                          <span className="font-semibold text-slate-700">{c.businessName}</span>
+                          <span>·</span>
+                          <span>{c.displayName}</span>
+                          <span>·</span>
+                          {isTargetSuper ? (
+                            <span className="font-bold text-amber-600">SuperAdmin</span>
+                          ) : isTargetAdmin ? (
+                            <span className="font-bold text-teal-600">Admin</span>
+                          ) : c.status === 'suspended' ? (
+                            <span className="font-bold text-rose-600">Desativado</span>
+                          ) : c.plan === 'free' && c.trialExpired ? (
+                            <span className="font-bold text-rose-600">Trial 7 dias expirado</span>
+                          ) : c.plan === 'free' ? (
+                            <span className="font-bold text-teal-600">
+                              Trial grátis · {c.trialDaysLeft}d restante(s)
+                            </span>
+                          ) : (
+                            <span className="font-bold text-emerald-600">
+                              {c.plan === 'reseller' ? 'Revenda · Ativo' : 'Pro · Ativo'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      {canEditTarget && canManagePlans && (
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={u.plan}
-                            disabled={busyUid === u.uid}
-                            onChange={(e) =>
-                              handleChangePlan(u, e.target.value as SubscriptionPlan)
-                            }
-                            aria-label={`Plano de ${u.email}`}
-                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#14b898] focus:outline-none min-h-[38px]"
-                          >
-                            <option value="free">Plano Gratuito</option>
-                            <option value="pro">Plano Pro</option>
-                            <option value="reseller">Plano Revenda</option>
-                          </select>
-                        </div>
+                      {canEditTarget && canManageUsers && !isTargetSuper && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleActive(c)}
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold transition min-h-[42px] shrink-0 ${
+                            isDisabledOrExpired
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                          } disabled:opacity-50`}
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : isDisabledOrExpired ? (
+                            <Power className="h-4 w-4" />
+                          ) : (
+                            <Ban className="h-4 w-4" />
+                          )}
+                          <span>{isDisabledOrExpired ? 'Ativar' : 'Desativar'}</span>
+                        </button>
                       )}
                     </div>
 
@@ -567,49 +827,52 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-                      {canEditTarget && canManageUsers && !isTargetSuper && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                      {canEditTarget && canManagePlans && !isTargetSuper && (
+                        <select
+                          value={c.plan}
+                          disabled={isBusy}
+                          onChange={(e) =>
+                            handleChangePlan(c, e.target.value as SubscriptionPlan)
+                          }
+                          aria-label={`Plano de ${c.email}`}
+                          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#14b898] focus:outline-none min-h-[36px]"
+                        >
+                          <option value="free">Trial Grátis (7 dias)</option>
+                          <option value="pro">Plano Pro</option>
+                          <option value="reseller">Plano Revenda</option>
+                        </select>
+                      )}
+
+                      {canEditTarget && canManagePlans && !isTargetSuper && c.plan === 'free' && (
                         <button
                           type="button"
-                          disabled={busyUid === u.uid}
-                          onClick={() => handleToggleStatus(u)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition min-h-[36px] ${
-                            u.status === 'active'
-                              ? 'border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
-                              : 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                          }`}
+                          disabled={isBusy}
+                          onClick={() => handleExtendTrial7Days(c)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 transition min-h-[36px]"
                         >
-                          {u.status === 'active' ? (
-                            <>
-                              <Ban className="h-3.5 w-3.5" />
-                              <span>Suspender</span>
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>Reativar</span>
-                            </>
-                          )}
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          <span>+7 dias Trial</span>
                         </button>
                       )}
 
-                      {isSuperAdmin && !isTargetSuper && !isTargetAdmin && (
+                      {isSuperAdmin && c.uid && !isTargetSuper && !isTargetAdmin && (
                         <button
                           type="button"
-                          disabled={busyUid === u.uid}
-                          onClick={() => handlePromoteToAdmin(u)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 transition min-h-[36px]"
+                          disabled={isBusy}
+                          onClick={() => handlePromoteToAdmin(c)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition min-h-[36px]"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
                           <span>Tornar Admin</span>
                         </button>
                       )}
 
-                      {isSuperAdmin && (
+                      {isSuperAdmin && c.uid && (
                         <button
                           type="button"
-                          disabled={busyUid === u.uid}
-                          onClick={() => handleInspectMetrics(u.uid)}
+                          disabled={isBusy}
+                          onClick={() => handleInspectMetrics(c.uid!)}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition min-h-[36px]"
                         >
                           <Activity className="h-3.5 w-3.5" />
@@ -617,12 +880,12 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         </button>
                       )}
 
-                      {isSuperAdmin && !isTargetSuper && (
-                        confirmDeleteUid === u.uid ? (
+                      {!isTargetSuper && (isSuperAdmin || Boolean(c.authorizedClientId)) && (
+                        confirmDeleteKey === c.key ? (
                           <button
                             type="button"
-                            disabled={busyUid === u.uid}
-                            onClick={() => handleDeleteUser(u)}
+                            disabled={isBusy}
+                            onClick={() => handleRemoveClient(c)}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 min-h-[36px]"
                           >
                             Confirmar exclusão
@@ -630,7 +893,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteUid(u.uid)}
+                            onClick={() => setConfirmDeleteKey(c.key)}
                             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 min-h-[36px]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -647,7 +910,209 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         </div>
       )}
 
-      {/* SECTION 2: ADMINISTRATORS (SUPERADMIN ONLY) */}
+      {/* SECTION 2: ADD CLIENT BY EMAIL */}
+      {section === 'add_client' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddClientByEmail}
+            className="rounded-3xl bg-white p-5 border border-slate-200/70 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4"
+          >
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <UserPlus className="h-5 w-5 text-[#14b898]" />
+                <span>Adicionar Cliente por E-mail</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Cadastre o e-mail Google do cliente para liberar o acesso imediatamente (7 dias de trial grátis ou plano pago).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  E-mail Google do cliente *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={clientEmail}
+                  onChange={(e) => setClientEmail(e.target.value)}
+                  placeholder="cliente@gmail.com"
+                  className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 focus:border-[#14b898] focus:outline-none min-h-[46px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nome do cliente (opcional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="Ex: Maria Silva"
+                  className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 focus:border-[#14b898] focus:outline-none min-h-[46px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nome do negócio (opcional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={clientBusiness}
+                  onChange={(e) => setClientBusiness(e.target.value)}
+                  placeholder="Ex: Loja da Maria"
+                  className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 focus:border-[#14b898] focus:outline-none min-h-[46px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Plano inicial
+                </label>
+                <select
+                  value={clientPlan}
+                  onChange={(e) => setClientPlan(e.target.value as SubscriptionPlan)}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 focus:border-[#14b898] focus:outline-none min-h-[46px]"
+                >
+                  <option value="free">Trial Grátis (7 dias)</option>
+                  <option value="pro">Plano Pro (Ativo)</option>
+                  <option value="reseller">Plano Revenda</option>
+                </select>
+              </div>
+
+              <label className="flex items-center justify-between rounded-2xl border border-slate-200 px-4 py-3 cursor-pointer min-h-[46px]">
+                <div>
+                  <div className="text-sm font-semibold text-slate-800">Cliente Ativo</div>
+                  <div className="text-xs text-slate-500">
+                    {clientActive ? 'Liberado para usar na nuvem' : 'Desativado até você ativar'}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={clientActive}
+                  onChange={(e) => setClientActive(e.target.checked)}
+                  className="h-5 w-5 accent-[#14b898]"
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingClient}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-[#14b898] px-6 py-3 text-sm font-bold text-white hover:bg-[#0f9f83] min-h-[46px] disabled:opacity-60"
+            >
+              {savingClient ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <UserPlus className="h-4 w-4" />
+              )}
+              <span>{savingClient ? 'Salvando...' : 'Salvar Cliente'}</span>
+            </button>
+          </form>
+
+          {/* List of manually added email clients */}
+          <div className="space-y-2.5">
+            <h3 className="text-sm font-bold text-slate-700 px-1">
+              Clientes cadastrados por e-mail ({authorizedClients.length})
+            </h3>
+            {authorizedClients.length === 0 ? (
+              <div className="rounded-3xl bg-white p-6 border border-slate-200/70 text-center text-sm text-slate-500">
+                Nenhum cliente adicionado manualmente ainda.
+              </div>
+            ) : (
+              authorizedClients.map((c) => {
+                const trial = computeTrialInfo(c.plan, c.createdAtMs, c.trialDays);
+                const isInactive = !c.active || (c.plan === 'free' && trial.trialExpired);
+                const matchingRow = unifiedClients.find(
+                  (row) => row.key === (c.email.trim().toLowerCase() || `client:${c.id}`)
+                );
+                const isBusy =
+                  busyKey === c.id ||
+                  (matchingRow ? busyKey === matchingRow.key : false);
+
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-3xl bg-white p-4 border border-slate-200/70 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <Mail className="h-4 w-4 text-[#14b898] shrink-0" />
+                        <span className="text-sm font-bold text-slate-900 truncate">
+                          {c.email}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span>{c.businessName}</span>
+                        <span>·</span>
+                        {!c.active ? (
+                          <span className="font-bold text-rose-600">Desativado</span>
+                        ) : c.plan === 'free' && trial.trialExpired ? (
+                          <span className="font-bold text-rose-600">Trial 7d expirado</span>
+                        ) : c.plan === 'free' ? (
+                          <span className="inline-flex items-center gap-1 font-bold text-teal-600">
+                            <Clock className="h-3 w-3" />
+                            Trial · {trial.trialDaysLeft}d restante(s)
+                          </span>
+                        ) : (
+                          <span className="font-bold text-emerald-600">
+                            {c.plan === 'reseller' ? 'Revenda · Ativo' : 'Pro · Ativo'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {matchingRow && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleActive(matchingRow)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition min-h-[38px] ${
+                            isInactive
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                          }`}
+                        >
+                          {isInactive ? 'Ativar' : 'Desativar'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          const key = encodeEmailKey(c.email);
+                          setBusyKey(key);
+                          try {
+                            await removeAuthorizedClient(c.id);
+                            await loadData();
+                            setFeedback(`Cliente ${c.email} removido da lista manual.`);
+                          } catch {
+                            setErrorMsg('Erro ao remover cliente.');
+                          } finally {
+                            setBusyKey(null);
+                          }
+                        }}
+                        aria-label={`Remover ${c.email}`}
+                        className="inline-flex items-center justify-center rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 min-h-[38px] min-w-[38px]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 3: ADMINISTRATORS (SUPERADMIN ONLY) */}
       {section === 'admins' && isSuperAdmin && (
         <div className="space-y-4">
           <div className="rounded-3xl bg-amber-50/70 border border-amber-200/80 p-4 flex items-center gap-3">
@@ -737,7 +1202,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
                     <button
                       type="button"
-                      disabled={busyUid === adm.uid}
+                      disabled={busyKey === adm.uid}
                       onClick={() => handleToggleAdminField(adm, 'active')}
                       className={`rounded-xl px-3 py-2 text-xs font-semibold border transition min-h-[36px] ${
                         adm.active
@@ -750,7 +1215,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
                     <button
                       type="button"
-                      disabled={busyUid === adm.uid}
+                      disabled={busyKey === adm.uid}
                       onClick={() => handleToggleAdminField(adm, 'canManageUsers')}
                       className={`rounded-xl px-3 py-2 text-xs font-semibold border transition min-h-[36px] ${
                         adm.canManageUsers
@@ -763,7 +1228,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
                     <button
                       type="button"
-                      disabled={busyUid === adm.uid}
+                      disabled={busyKey === adm.uid}
                       onClick={() => handleToggleAdminField(adm, 'canManagePlans')}
                       className={`rounded-xl px-3 py-2 text-xs font-semibold border transition min-h-[36px] ${
                         adm.canManagePlans
@@ -776,7 +1241,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
                     <button
                       type="button"
-                      disabled={busyUid === adm.uid}
+                      disabled={busyKey === adm.uid}
                       onClick={() => handleRemoveAdmin(adm)}
                       className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 min-h-[36px]"
                     >
@@ -791,7 +1256,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
         </div>
       )}
 
-      {/* SECTION 3: GLOBAL WHITE-LABEL CONFIG (SUPERADMIN ONLY) */}
+      {/* SECTION 4: GLOBAL WHITE-LABEL CONFIG (SUPERADMIN ONLY) */}
       {section === 'config' && isSuperAdmin && (
         <form
           onSubmit={handleSaveConfig}

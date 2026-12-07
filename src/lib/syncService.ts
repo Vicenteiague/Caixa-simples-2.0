@@ -53,10 +53,11 @@ export async function pushPendingToCloud(user: User): Promise<{ pushedCount: num
       await setDoc(userRef, {
         uid,
         displayName,
-        email,
+        email: email.toLowerCase(),
         businessName: safeBusinessName,
         status: 'active',
         plan: 'free',
+        trialDays: 7,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

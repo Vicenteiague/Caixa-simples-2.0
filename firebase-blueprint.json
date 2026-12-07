@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user profile, business settings, subscription plan, and account status.",
+      "description": "Private user profile, business settings, subscription plan, 7-day trial duration, and account status.",
       "type": "object",
       "properties": {
         "uid": {
@@ -41,6 +41,10 @@
           "description": "Subscription tier controlled by SuperAdmin/Admins.",
           "maxLength": 20
         },
+        "trialDays": {
+          "type": "number",
+          "description": "Number of free trial days from createdAt (default 7)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -52,7 +56,69 @@
           "description": "Server update timestamp."
         }
       },
-      "required": ["uid", "displayName", "email", "businessName", "status", "plan", "createdAt", "updatedAt"]
+      "required": ["uid", "displayName", "email", "businessName", "status", "plan", "trialDays", "createdAt", "updatedAt"]
+    },
+    "AuthorizedClient": {
+      "title": "AuthorizedClient",
+      "description": "Client manually added or licensed by email by SuperAdmin/Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic key derived from normalized lowercase email.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Client Google email address in lowercase.",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "description": "Client display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Client business name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this client is currently active or disabled."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "pro", "reseller"],
+          "description": "Assigned subscription plan.",
+          "maxLength": 20
+        },
+        "trialDays": {
+          "type": "number",
+          "description": "Trial days if plan is free (default 7)."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the SuperAdmin/Admin who added this client.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["id", "email", "name", "businessName", "active", "plan", "trialDays", "createdBy", "createdAt", "updatedAt"]
     },
     "AdminMember": {
       "title": "AdminMember",
@@ -270,7 +336,11 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Owner/Admin-controlled user profile, plan, and license status."
+      "description": "Owner/Admin-controlled user profile, plan, 7-day trial, and license status."
+    },
+    "/authorizedClients/{clientId}": {
+      "schema": { "$ref": "#/entities/AuthorizedClient" },
+      "description": "Clients pre-added or managed by email by SuperAdmin/Admins."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminMember" },
